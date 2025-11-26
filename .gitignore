@@ -1,0 +1,24 @@
+# environment secrets
+.env
+
+# build artifacts
+bin/
+obj/
+publish/
+**/bin/
+**/obj/
+# published outputs
+/app/publish/
+
+# IDE stuff
+.vscode/
+.idea/
+*.user
+*.suo
+*.swp
+
+# Logs
+*.log
+
+# Docker artifacts
+*.tar
