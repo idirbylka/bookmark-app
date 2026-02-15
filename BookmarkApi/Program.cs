@@ -2,6 +2,8 @@ using BookmarkApi.Data;
 using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 
+
+builder.Services.AddHealthChecks();
 /// <summary>
 /// Register controllers and Swagger.
 /// </summary>
@@ -18,7 +20,17 @@ builder.Services.AddSwaggerGen(c =>
 /// Configure EF Core with SQL Server using the DefaultConnection.
 /// </summary>
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"),
+    sql =>
+        {
+            sql.EnableRetryOnFailure(
+                maxRetryCount: 5,
+                maxRetryDelay: TimeSpan.FromSeconds(10),
+                errorNumbersToAdd: null
+            );
+            sql.CommandTimeout(30);
+        }
+        ));
 
 
 /// <summary>
@@ -51,13 +63,20 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-app.UseHttpsRedirection();
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
+
+
 app.UseCors("AllowAll");
 
 /// <summary>
 /// Map controller endpoints.
 /// </summary>
 app.MapControllers();
+
+app.MapHealthChecks("/health");
 
 
 /// <summary>
@@ -72,7 +91,7 @@ app.MapGet("/", () => "Hello from Bookmark API!");
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    db.Database.EnsureCreated();
+    db.Database.Migrate();
 }
 
 

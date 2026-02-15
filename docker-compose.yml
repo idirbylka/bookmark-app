@@ -1,28 +1,86 @@
-version: '3.9'
 
 services:
+
+  mssql-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: mssql-init
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "mkdir -p /var/opt/mssql &&
+       chown -R 10001:0 /var/opt/mssql"
+    volumes:
+      - mssql_data:/var/opt/mssql
+    networks:
+      - bookmark-net
+    restart: "no"
 
   bookmark-db:
     image: mcr.microsoft.com/mssql/server:2022-latest
     container_name: bookmark-db
+    depends_on:
+      mssql-init:
+        condition: service_completed_successfully
     environment:
       ACCEPT_EULA: "Y"
       SA_PASSWORD: ${SA_PASSWORD}
-    ports:
-      - "${MSSQL_PORT}:1433"
     volumes:
       - mssql_data:/var/opt/mssql
+    networks:
+      - bookmark-net
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$${SA_PASSWORD}\" -Q \"SELECT 1\" -C || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
 
   bookmark-api:
     build: ./BookmarkApi
     container_name: bookmark-api
     depends_on:
-      - bookmark-db
-    ports:
-      - "${API_PORT}:8080"
+      bookmark-db:
+        condition: service_healthy
     environment:
+      ConnectionStrings__DefaultConnection: "Server=bookmark-db;Database=${MSSQL_DB};User Id=${MSSQL_USER};Password=${SA_PASSWORD};Encrypt=False;"
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT}
-      ConnectionStrings__DefaultConnection: "${API_CONNECTIONSTRING}"
+
+    networks:
+      - bookmark-net
+    
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+  bookmark-frontend:
+    build: ./BookmarkFrontend
+    container_name: bookmark-frontend
+    depends_on:
+      - bookmark-api
+    ports:
+       - "127.0.0.1:${FRONTEND_PORT}:8081"
+    networks:
+      - bookmark-net
+    environment:
+      API_BASE_URL: ${FRONTEND_API_BASE_URL}
+    security_opt:
+      - no-new-privileges:true
+
+
 
 volumes:
   mssql_data:
+
+networks:
+  bookmark-net:
+    name: bookmark-net
+    driver: bridge

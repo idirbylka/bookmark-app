@@ -1,5 +1,7 @@
+using System.Net.Http;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+using Microsoft.Extensions.Configuration;
 using BookmarkFrontend;
 using BookmarkFrontend.Services;
 
@@ -8,21 +10,26 @@ var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 
-// Load config (appsettings.json)
+// 1) Load appsettings.json over HTTP (served by nginx)
+var configClient = new HttpClient
+{
+    BaseAddress = new Uri(builder.HostEnvironment.BaseAddress)
+};
+
+using var configStream = await configClient.GetStreamAsync("appsettings.json");
+builder.Configuration.AddJsonStream(configStream);
+
+// 2) Read ApiBaseUrl from config (this is what nginx generated)
 var apiBase = builder.Configuration["ApiBaseUrl"]
     ?? throw new Exception("ApiBaseUrl is missing in configuration.");
 
-/// <summary>
-/// Registers the HttpClient used for calling the backend API.
-/// </summary>
+// 3) Your API HttpClient
 builder.Services.AddHttpClient("BookmarkApi", client =>
 {
-    client.BaseAddress = new Uri(apiBase);
+    client.BaseAddress = new Uri(builder.HostEnvironment.BaseAddress);
 });
 
-/// <summary>
-/// Injects the BookmarkService using the named HttpClient.
-/// </summary>
+
 builder.Services.AddScoped<BookmarkService>(sp =>
 {
     var factory = sp.GetRequiredService<IHttpClientFactory>();
